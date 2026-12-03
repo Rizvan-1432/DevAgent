@@ -1,0 +1,64 @@
+{
+  "name": "dev-agent-app",
+  "version": "2.3.1",
+  "description": "Dev Agent desktop app",
+  "main": "electron/main.js",
+  "private": true,
+  "author": "Бакаев Ризван Русланович",
+  "scripts": {
+    "start": "node scripts/start-electron.js",
+    "build": "electron-builder --mac",
+    "build:dir": "electron-builder --mac dir",
+    "postinstall": "node scripts/fix-rg.js",
+    "test": "node --test test/*.test.js",
+    "build:win": "electron-builder --win",
+    "build:linux": "electron-builder --linux",
+    "build:all": "electron-builder -mwl"
+  },
+  "dependencies": {
+    "@cursor/sdk": "^1.0.0",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "electron": "35.7.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.devagent.app",
+    "productName": "Dev Agent",
+    "icon": "build/icon.png",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "identity": null
+    },
+    "files": [
+      "electron/**/*",
+      "ui/**/*",
+      "kit/**/*",
+      "build/icon.png",
+      "package.json",
+      ".env.example"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development"
+    }
+  }
+}
