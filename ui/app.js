@@ -56,6 +56,10 @@ const logLiveBadge = document.getElementById('logLiveBadge');
 const diffModal = document.getElementById('diffModal');
 const diffContent = document.getElementById('diffContent');
 const diffFiles = document.getElementById('diffFiles');
+const pushBanner = document.getElementById('pushBanner');
+const pushBannerText = document.getElementById('pushBannerText');
+const btnOpenPushModal = document.getElementById('btnOpenPushModal');
+const btnDismissPushBanner = document.getElementById('btnDismissPushBanner');
 const fixAllModal = document.getElementById('fixAllModal');
 const fixAllSummary = document.getElementById('fixAllSummary');
 const updateModal = document.getElementById('updateModal');
@@ -70,6 +74,43 @@ const btnUpdateOpenReleases = document.getElementById('btnUpdateOpenReleases');
 
 let projectPath = '';
 let pendingPush = null;
+let pendingPushPreview = null;
+
+function hidePushBanner() {
+  if (pushBanner) pushBanner.classList.add('hidden');
+}
+
+function showPushBanner(text) {
+  if (!pushBanner || !pushBannerText) return;
+  pushBannerText.textContent = text;
+  pushBanner.classList.remove('hidden');
+}
+
+function openPushConfirmModal(result) {
+  if (!result?.needsPushConfirm) return;
+  pendingPush = {
+    projectPath,
+    mode: result.mode,
+    deployVercel: result.deployVercel,
+    maxFiles: result.maxFiles,
+    requireTests: result.requireTests,
+    changedFileCount: result.changedFileCount,
+  };
+  pendingPushPreview = result.diffPreview || null;
+  const files = pendingPushPreview?.files || [];
+  diffContent.textContent =
+    pendingPushPreview?.stat || pendingPushPreview?.diff || 'Изменения есть — нажмите «Отправить на GitHub».';
+  diffFiles.textContent = files.length ? `Файлов: ${files.length}` : `Файлов: ${result.changedFileCount || '?'}`;
+  showPushBanner(
+    result.pushMessage ||
+      `GitHub: подтвердите отправку (${result.changedFileCount || files.length} файл(ов)).`,
+  );
+  diffModal.showModal();
+  setRunning(false);
+  setAppStatus('running', 'Ждёт подтверждения push');
+  showProgress('Подтвердите push на GitHub', { indeterminate: false });
+  progressFill.style.width = '100%';
+}
 let running = false;
 let runStartedAt = 0;
 let timerInterval = null;
@@ -418,8 +459,8 @@ btnSyncSkills.addEventListener('click', async () => {
 document.getElementById('btnCancelPush').addEventListener('click', () => {
   const meta = pendingPush;
   diffModal.close();
-  pendingPush = null;
-  logEl.textContent += '\n⏭ Push отменён пользователем.\n';
+  logEl.textContent +=
+    '\n⏭ Push не отправлен (окно закрыто). Жёлтый баннер сверху → «Отправить на GitHub».\n';
   finishRun(true);
   offerFixAllModal(
     { changedFileCount: meta?.changedFileCount },
@@ -447,8 +488,30 @@ document.getElementById('btnConfirmPush').addEventListener('click', async () => 
     );
   }
   pendingPush = null;
+  pendingPushPreview = null;
+  hidePushBanner();
   loadHistory();
 });
+
+if (btnOpenPushModal) {
+  btnOpenPushModal.addEventListener('click', () => {
+    if (!pendingPush && !pendingPushPreview) {
+      logEl.textContent += '\n⚠️ Нет ожидающего push. Запустите прогон с галочкой GitHub снова.\n';
+      hidePushBanner();
+      return;
+    }
+    diffModal.showModal();
+  });
+}
+
+if (btnDismissPushBanner) {
+  btnDismissPushBanner.addEventListener('click', () => {
+    hidePushBanner();
+    pendingPush = null;
+    pendingPushPreview = null;
+    logEl.textContent += '\nℹ️ Напоминание о push скрыто. Для отправки запустите прогон с галочкой GitHub снова.\n';
+  });
+}
 
 document.getElementById('btnFixAllLater').addEventListener('click', () => {
   fixAllModal.close();
@@ -497,24 +560,15 @@ btnStart.addEventListener('click', async () => {
     return;
   }
 
-  if (result.needsPushConfirm && result.diffPreview) {
-    setRunning(false);
-    setAppStatus('running', 'Ждёт подтверждения push');
-    showProgress('Проверьте изменения и подтвердите push', { indeterminate: false });
-    progressFill.style.width = '100%';
-    pendingPush = {
-      projectPath,
-      mode: result.mode,
-      deployVercel: result.deployVercel,
-      maxFiles: result.maxFiles,
-      requireTests: result.requireTests,
-      changedFileCount: result.changedFileCount,
-    };
-    diffContent.textContent = result.diffPreview.stat || result.diffPreview.diff || 'Нет diff';
-    diffFiles.textContent = `Файлов: ${(result.diffPreview.files || []).length}`;
-    diffModal.showModal();
+  if (result.needsPushConfirm) {
+    openPushConfirmModal(result);
     loadHistory();
     return;
+  }
+
+  if (result.pushStatus && result.pushStatus.startsWith('skipped_')) {
+    logEl.textContent += `\n📤 ${result.pushMessage || 'Push на GitHub не выполнен'} — см. строки выше в логе.\n`;
+    setAppStatus('idle', result.pushMessage || 'Push пропущен');
   }
 
   if (result.htmlReport) lastHtmlReport = result.htmlReport;

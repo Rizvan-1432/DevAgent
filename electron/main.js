@@ -16,6 +16,8 @@ const {
   rollbackLastCommit,
   findReportFile,
   listChangedFiles,
+  isGitRepo,
+  getOriginUrl,
 } = require('./git-sync');
 const {
   loadHistory,
@@ -232,6 +234,29 @@ function sendLog(text) {
 
 function sendProgress(label) {
   send('agent-progress', label);
+}
+
+async function logGitHubPushSkipped(projectPath, changed) {
+  sendLog('\n\n📤 GitHub после работы: отправка не выполнена.\n');
+  if (!changed.length) {
+    sendLog(
+      'ℹ️ В git нет изменений — push не нужен. Если ждали коммит: агент мог не сохранить файлы на диск или всё уже закоммичено.\n',
+    );
+  }
+  const repo = await isGitRepo(projectPath);
+  if (!repo) {
+    sendLog('⚠️ Папка проекта не git-репозиторий (нужны git init и remote origin).\n');
+    return { pushStatus: 'skipped_not_repo', pushMessage: 'Не git-репозиторий' };
+  }
+  const origin = await getOriginUrl(projectPath);
+  if (!origin) {
+    sendLog('⚠️ Нет remote origin. В терминале: git remote add origin https://github.com/USER/REPO.git\n');
+    return { pushStatus: 'skipped_no_origin', pushMessage: 'Нет origin на GitHub' };
+  }
+  if (!changed.length) {
+    return { pushStatus: 'skipped_no_changes', pushMessage: 'Нет изменений для push' };
+  }
+  return { pushStatus: 'skipped_unknown', pushMessage: 'Push не выполнен' };
 }
 
 async function disposeAgent(agent) {
@@ -749,9 +774,21 @@ ipcMain.handle('run-agent', async (_event, options) => {
     const changed = await listChangedFiles(projectPath);
     const diffPreview = await getDiffPreview(projectPath);
 
+    let pushStatus = null;
+    let pushMessage = null;
+
+    if (pushToGitHub && changed.length === 0) {
+      const skipped = await logGitHubPushSkipped(projectPath, changed);
+      pushStatus = skipped.pushStatus;
+      pushMessage = skipped.pushMessage;
+    }
+
     if (pushToGitHub && changed.length > 0) {
       if (previewDiff !== false) {
-        sendLog('\n\n👀 Изменения готовы — подтвердите push в окне.\n');
+        sendLog(
+          `\n\n👀 GitHub: ждёт подтверждения — ${changed.length} файл(ов) изменено.\n` +
+            '👉 В окне «Изменения перед отправкой» нажмите «Отправить на GitHub» (или жёлтый баннер сверху).\n',
+        );
         saveHistoryEntry(app.getPath('userData'), {
           projectPath,
           mode: effectiveMode,
@@ -770,6 +807,8 @@ ipcMain.handle('run-agent', async (_event, options) => {
           maxFiles,
           requireTests,
           changedFileCount: changed.length,
+          pushStatus: 'awaiting_confirm',
+          pushMessage: `Ждёт подтверждения: ${changed.length} файл(ов)`,
         };
       }
 
@@ -790,6 +829,8 @@ ipcMain.handle('run-agent', async (_event, options) => {
         maxFiles,
       });
       sendLog(`${log}\n`);
+      pushStatus = 'pushed';
+      pushMessage = 'Отправлено на GitHub';
 
       if (doDeploy) {
         sendLog('\n🚀 Деплой на Vercel...\n');
@@ -827,6 +868,8 @@ ipcMain.handle('run-agent', async (_event, options) => {
       diffPreview,
       needsPushConfirm: false,
       changedFileCount: changed.length,
+      pushStatus,
+      pushMessage,
     };
   } catch (err) {
     const msg = mapErrorToRu(err);

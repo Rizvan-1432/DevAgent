@@ -430,6 +430,20 @@ button.primary.is-running {
   }
 }
 
+.push-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #422006;
+  border: 1px solid #f59e0b;
+  font-size: 0.82rem;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  color: #fef3c7;
+}
+
 .update-banner {
   padding: 10px 12px;
   border-radius: 8px;
