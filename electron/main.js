@@ -452,9 +452,14 @@ ipcMain.handle('download-update', async (_e, payload = {}) => {
     return { ok: false, error: 'Нет ссылки на файл обновления' };
   }
   try {
-    const { destPath } = await downloadUpdateAsset({ url, fileName }, (progress) => {
-      send('update-download-progress', progress);
-    });
+    const wc = isLiveWindow(mainWindow) ? mainWindow.webContents : null;
+    const { destPath } = await downloadUpdateAsset(
+      { url, fileName },
+      (progress) => {
+        send('update-download-progress', progress);
+      },
+      wc,
+    );
 
     const ext = path.extname(destPath).toLowerCase();
     const wantInstall = payload.autoInstall !== false;

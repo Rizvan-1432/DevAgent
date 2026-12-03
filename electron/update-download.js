@@ -2,9 +2,67 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
-const { app, shell } = require('electron');
+const { app, shell, session } = require('electron');
 
 const execFileAsync = promisify(execFile);
+
+let expectingDownloadUrl = '';
+
+function downloadViaWebContents(url, destPath, onProgress, webContents) {
+  return new Promise((resolve, reject) => {
+    if (!webContents || webContents.isDestroyed()) {
+      reject(new Error('Окно приложения недоступно для скачивания'));
+      return;
+    }
+    const ses = session.defaultSession;
+    let settled = false;
+    expectingDownloadUrl = url;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ses.removeListener('will-download', onWillDownload);
+      expectingDownloadUrl = '';
+      reject(err);
+    };
+
+    const succeed = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ses.removeListener('will-download', onWillDownload);
+      expectingDownloadUrl = '';
+      resolve(destPath);
+    };
+
+    const timer = setTimeout(() => {
+      fail(new Error('Таймаут скачивания (15 мин). Проверьте интернет.'));
+    }, 15 * 60 * 1000);
+
+    const onWillDownload = (_event, item) => {
+      if (!expectingDownloadUrl) return;
+      expectingDownloadUrl = '';
+      item.setSavePath(destPath);
+      item.on('updated', () => {
+        const total = item.getTotalBytes();
+        const received = item.getReceivedBytes();
+        if (onProgress && total > 0) {
+          const percent = Math.min(100, Math.round((received / total) * 100));
+          onProgress({ received, total, percent });
+        }
+      });
+      item.once('done', (_e, state) => {
+        if (state === 'completed') succeed();
+        else if (state === 'cancelled') fail(new Error('Скачивание отменено'));
+        else fail(new Error(`Ошибка скачивания: ${state}`));
+      });
+    };
+
+    ses.on('will-download', onWillDownload);
+    webContents.downloadURL(url);
+  });
+}
 
 async function downloadToFile(url, destPath, onProgress) {
   const res = await fetch(url, {
@@ -56,13 +114,25 @@ function defaultDownloadDir() {
  * @param {{ url: string, fileName: string }} asset
  * @param {(p: { received: number, total: number, percent: number }) => void} onProgress
  */
-async function downloadUpdateAsset(asset, onProgress) {
+async function downloadUpdateAsset(asset, onProgress, webContents) {
   const url = String(asset?.url || '').trim();
   const fileName = String(asset?.fileName || 'Dev-Agent-update.dmg').replace(/[^\w.\-()+ ]+/g, '_');
   if (!url.startsWith('https://')) {
     throw new Error('Некорректная ссылка на обновление');
   }
   const destPath = path.join(defaultDownloadDir(), fileName);
+  await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
+
+  if (webContents && !webContents.isDestroyed()) {
+    try {
+      await downloadViaWebContents(url, destPath, onProgress, webContents);
+      return { destPath, fileName };
+    } catch (err) {
+      const msg = err?.message || String(err);
+      if (/недоступно|cancelled|отменено/i.test(msg)) throw err;
+      // fallback to fetch (иногда will-download не срабатывает в headless)
+    }
+  }
   await downloadToFile(url, destPath, onProgress);
   return { destPath, fileName };
 }

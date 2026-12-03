@@ -537,6 +537,7 @@ setAppStatus('idle', 'Готов');
 
 
 let pendingUpdate = null;
+let updateDownloadInFlight = false;
 let onboardStep = 1;
 let onboardProject = '';
 
@@ -711,32 +712,47 @@ function showUpdateModal(info) {
 }
 
 async function runUpdateDownload() {
+  if (updateDownloadInFlight) return;
   const asset = updateAssetInfo(pendingUpdate);
   if (!asset?.url) {
     logEl.textContent += '\n⚠️ Нет файла обновления в релизе.\n';
     return;
   }
+  if (typeof window.devAgent.downloadUpdate !== 'function') {
+    logEl.textContent += '\n⚠️ Эта сборка не умеет скачивать обновления. Установите новый DMG с GitHub.\n';
+    if (pendingUpdate?.releaseUrl) await window.devAgent.openExternal(pendingUpdate.releaseUrl);
+    return;
+  }
+  updateDownloadInFlight = true;
   btnUpdateDownload.disabled = true;
+  if (btnCheckUpdatesTop) btnCheckUpdatesTop.textContent = 'Скачиваю…';
   updateDownloadProgress.classList.remove('hidden');
   updateProgressLabel.textContent = `Скачивание ${asset.name}…`;
 
-  const offProgress = window.devAgent.onUpdateDownloadProgress
-    ? window.devAgent.onUpdateDownloadProgress((p) => {
-        const pct = p.percent || (p.total ? Math.round((p.received / p.total) * 100) : 0);
-        updateProgressFill.style.width = `${pct}%`;
-        const mb = (p.received / 1048576).toFixed(1);
-        const totalMb = p.total ? (p.total / 1048576).toFixed(1) : '?';
-        updateProgressLabel.textContent = `Скачано ${mb} / ${totalMb} МБ (${pct}%)`;
-      })
-    : null;
+  if (window.devAgent.onUpdateDownloadProgress) {
+    window.devAgent.onUpdateDownloadProgress((p) => {
+      const pct = p.percent || (p.total ? Math.round((p.received / p.total) * 100) : 0);
+      updateProgressFill.style.width = `${pct}%`;
+      const mb = (p.received / 1048576).toFixed(1);
+      const totalMb = p.total ? (p.total / 1048576).toFixed(1) : '?';
+      updateProgressLabel.textContent = `Скачано ${mb} / ${totalMb} МБ (${pct}%)`;
+    });
+  }
 
-  const result = await window.devAgent.downloadUpdate({
-    url: asset.url,
-    fileName: asset.name,
-    autoInstall: true,
-  });
+  let result;
+  try {
+    result = await window.devAgent.downloadUpdate({
+      url: asset.url,
+      fileName: asset.name,
+      autoInstall: true,
+    });
+  } catch (err) {
+    result = { ok: false, error: err?.message || String(err) };
+  }
 
+  updateDownloadInFlight = false;
   btnUpdateDownload.disabled = false;
+  if (btnCheckUpdatesTop) btnCheckUpdatesTop.textContent = 'Обновления';
   if (!result.ok) {
     updateProgressLabel.textContent = result.error || 'Ошибка скачивания';
     logEl.textContent += `\n⚠️ ${result.error || 'Ошибка скачивания'}\n`;
@@ -777,6 +793,10 @@ async function runUpdateCheck(triggerBtn) {
       showUpdateModal(info);
       setAppStatus('done', `Обновление ${info.latestVersion}`);
       logEl.textContent += `\n🆕 ${info.message}\n`;
+      if (updateAssetInfo(info)?.url) {
+        logEl.textContent += '⬇️ Скачивание начато автоматически…\n';
+        await runUpdateDownload();
+      }
     } else if (info.ok) {
       updateBanner.classList.add('hidden');
       showUpdateModal(info);
