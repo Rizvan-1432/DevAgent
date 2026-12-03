@@ -44,7 +44,7 @@ const {
 const { validateGrokApiKey, runGrokAgentCore } = require('./grok-agent');
 const { loadPrefs, savePrefs } = require('./prefs');
 const { checkForUpdates } = require('./update-check');
-const { downloadUpdateAsset, openDownloadedUpdate } = require('./update-download');
+const { downloadUpdateAsset, openDownloadedUpdate, installMacAppFromZip } = require('./update-download');
 const { redactSecrets, mapErrorToRu } = require('./errors-ru');
 const { writeHtmlReport } = require('./report-html');
 const { loadSnapshot, saveSnapshot, summarizeForCompare, buildCompareText } = require('./compare');
@@ -453,8 +453,32 @@ ipcMain.handle('download-update', async (_e, payload = {}) => {
   }
   try {
     const { destPath } = await downloadUpdateAsset({ url, fileName }, (progress) => {
-      sendToRenderer('update-download-progress', progress);
+      send('update-download-progress', progress);
     });
+
+    const ext = path.extname(destPath).toLowerCase();
+    const wantInstall = payload.autoInstall !== false;
+    if (wantInstall && process.platform === 'darwin' && ext === '.zip') {
+      const parent = isLiveWindow(mainWindow) ? mainWindow : undefined;
+      const { response } = await dialog.showMessageBox(parent, {
+        type: 'question',
+        buttons: ['Установить', 'Только скачать'],
+        defaultId: 0,
+        cancelId: 1,
+        title: 'Установить обновление',
+        message: 'Заменить Dev Agent в папке «Программы»?',
+        detail: 'Приложение закроется и откроется снова с новой версией.',
+      });
+      if (response === 0) {
+        const installed = await installMacAppFromZip(destPath);
+        setTimeout(() => {
+          app.relaunch();
+          app.exit(0);
+        }, 800);
+        return { ok: true, installed: true, relaunch: true, destPath, ...installed };
+      }
+    }
+
     const opened = await openDownloadedUpdate(destPath);
     return { ok: true, destPath, ...opened };
   } catch (err) {

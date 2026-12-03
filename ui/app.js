@@ -692,7 +692,7 @@ function showUpdateModal(info) {
   if (info.updateAvailable) {
     updateModalTitle.textContent = `Доступна версия ${info.latestVersion}`;
     updateModalText.textContent = asset
-      ? `Сейчас: ${info.currentVersion}. Будет скачан ${asset.name} (~${Math.round((asset.size || 0) / 1048576)} МБ) и откроется установщик. Замените приложение в «Программы» и перезапустите Dev Agent.`
+      ? `Сейчас: ${info.currentVersion}. Скачаем ${asset.name} (~${Math.round((asset.size || 0) / 1048576)} МБ) и установим в «Программы» (можно подтвердить в диалоге). После этого приложение перезапустится.`
       : `Сейчас: ${info.currentVersion}. Файл установки не найден в релизе — откройте страницу релизов.`;
     btnUpdateDownload.classList.toggle('hidden', !asset?.url);
     btnUpdateOpenReleases.classList.remove('hidden');
@@ -733,6 +733,7 @@ async function runUpdateDownload() {
   const result = await window.devAgent.downloadUpdate({
     url: asset.url,
     fileName: asset.name,
+    autoInstall: true,
   });
 
   btnUpdateDownload.disabled = false;
@@ -743,6 +744,11 @@ async function runUpdateDownload() {
   }
   updateProgressFill.style.width = '100%';
   updateProgressLabel.textContent = result.hint || 'Готово';
+  if (result.relaunch) {
+    logEl.textContent += `\n✅ ${result.hint || 'Установка завершена. Перезапуск…'}\n`;
+    setAppStatus('done', 'Перезапуск…');
+    return;
+  }
   logEl.textContent += `\n✅ Обновление скачано: ${result.destPath}\n${result.hint || ''}\n`;
 }
 

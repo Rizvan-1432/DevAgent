@@ -29,13 +29,15 @@ function pickMacAsset(assets = [], arch = 'arm64') {
   const score = (name) => {
     const n = String(name || '');
     if (!/\.(dmg|zip)$/i.test(n)) return -1;
-    if (/universal/i.test(n)) return 6;
-    if (preferArm && /arm64|aarch64/i.test(n)) return 5;
-    if (!preferArm && /(?:x64|x86_64|intel)(?!.*arm)/i.test(n)) return 5;
-    if (/\.dmg$/i.test(n)) return 4;
-    if (/\.zip$/i.test(n)) return 3;
-    if (!/arm64|aarch64|x64|x86_64/i.test(n)) return 2;
-    return 0;
+    let s = 0;
+    if (/universal/i.test(n)) s += 40;
+    if (preferArm && /arm64|aarch64/i.test(n)) s += 30;
+    else if (!preferArm && /(?:x64|x86_64|intel)(?!.*arm)/i.test(n)) s += 30;
+    else if (!/arm64|aarch64|x64|x86_64/i.test(n)) s += 10;
+    if (/-mac\.zip$/i.test(n)) s += 25;
+    else if (/\.dmg$/i.test(n)) s += 15;
+    else if (/\.zip$/i.test(n)) s += 10;
+    return s;
   };
   const ranked = list
     .map((a) => ({ asset: a, s: score(a.name) }))
